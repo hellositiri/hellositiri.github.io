@@ -271,6 +271,110 @@
   }
 })();
 
+/* ---------- designations, exhibit initials and case numbers (version 1.8.6) ---------- */
+(function () {
+  'use strict';
+  if (!window.findAll) return;
+  var HEADS = 'Manager|Director|Officer|Secretary|Accountant|Administrator|Coordinator|Supervisor|Controller|Counsel|Adviser|Advisor|Analyst|Executive|Chairman|Chairperson|Chairwoman|President|Partner|Engineer|Clerk|Specialist|Consultant|Auditor|Treasurer|Trustee|Surveyor|Valuer|Representative|Associate|Superintendent|Registrar|Commissioner';
+  var CAPW = "(?:[A-Z][a-z][A-Za-z'’\\-]*|[A-Z]{2,4}|&)";
+  // "Group Property Manager", "Chief Executive Officer", "Director of Finance", "Head of Legal"
+  var ROLE = new RegExp('(?:' + CAPW + '[ \\t]+){1,4}(?:' + HEADS + ')(?:[ \\t]+of[ \\t]+(?!(?:the|The|Landlord|Tenant|Lessor|Lessee|Company|Bank|Plaintiff|Defendant|Applicant|Respondent|Board|Republic|Kenya)\\b)[A-Z][a-z]+(?:[ \\t]+(?:and|&)[ \\t]+[A-Z][a-z]+)?)?(?![A-Za-z])|(?:Head|Director|Chief)[ \\t]+of[ \\t]+[A-Z][a-z]+(?:[ \\t]+(?:and|&)[ \\t]+[A-Z][a-z]+)?(?![A-Za-z])', 'g');
+  // where a person states their own post: these are hidden by default
+  var SELF = /(?:\bI[ \t]+am[ \t]+(?:the|a|an)|\bas[ \t]+(?:the|a|an)|\bbeing[ \t]+(?:the|a|an)|\bin[ \t]+my[ \t]+capacity[ \t]+as(?:[ \t]+(?:the|a|an))?|\bemployed[ \t]+as(?:[ \t]+(?:the|a|an))?|\bworking[ \t]+as(?:[ \t]+(?:the|a|an))?|\bposition[ \t]+of|\bdesignation[ \t]*:?)[ \t]+$/i;
+  var ACRO = /(?:\bI[ \t]+am[ \t]+the|\bas[ \t]+the|\bbeing[ \t]+the|\bin[ \t]+my[ \t]+capacity[ \t]+as(?:[ \t]+the)?)[ \t]+(CEO|CFO|COO|CTO|CIO|MD|GM|HR[ \t]+Manager)\b/gi;
+  var DROP = /^(?:The|That|This|Our|Your|Their|Its|His|Her|A|An|And|Or|Of|To|Dear|Messrs|Landlord'?s?|Tenant'?s?|Lessor'?s?|Lessee'?s?|Company'?s?|Bank'?s?|THAT|THE)$/;
+  var NOT_ROLE = /^(?:Commissioner for Oaths|Commissioner of Oaths|Data Commissioner|Commissioner of Lands|Registrar of Titles|Registrar of Companies|Deputy Registrar|Land Registrar|Chief Justice|Attorney General)$/i;
+  function trimRole(t) {
+    var w = canon(t).split(' ');
+    while (w.length > 1 && DROP.test(w[0].replace(/[’]/g, "'"))) w.shift();
+    return w.join(' ');
+  }
+  function roles(lines) {
+    var out = [];
+    lines.forEach(function (line) {
+      var s = String(line), m;
+      ROLE.lastIndex = 0;
+      while ((m = ROLE.exec(s))) {
+        var t = trimRole(m[0]);
+        if (t.split(' ').length < 2 || NOT_ROLE.test(t)) continue;
+        if (t === t.toUpperCase() && t.length > 12) continue; // headings in capitals, e.g. COMMISSIONER FOR OATHS
+        var idx = m.index, rest = m[0], drop = canon(m[0]).split(' ').length - t.split(' ').length;
+        for (var i = 0; i < drop; i++) { var lead = /^\S+\s+/.exec(rest); idx += lead[0].length; rest = rest.slice(lead[0].length); }
+        var before = s.slice(Math.max(0, idx - 60), idx);
+        out.push({ cat: 'Role', term: t, on: SELF.test(before) });
+      }
+      ACRO.lastIndex = 0;
+      while ((m = ACRO.exec(s))) out.push({ cat: 'Role', term: m[1], on: true });
+    });
+    return out;
+  }
+  // "marked as "EM-1"": the letters are usually the deponent's initials
+  var COURT = /^(?:PW|DW|CW|RW|AW|IW|MFI|PEX|DEX|PMFI|DMFI|ANN|APP|EXH|NO|LR|PO|ID|KE|KES|KSH|VAT|PIN|CR|HC|ELC|ELRC|CMCC|HCCC|BPRT)$/;
+  var MARK = /(?:marked|exhibited|annexed|annexure|exhibit|produced)[^\n.]{0,40}?["“”'‘’]?[ \t]*([A-Z]{2,4})[ \t]*[-–][ \t]*\d{1,3}(?![\d])/gi;
+  var QUOTED = /["“]([A-Z]{2,4})[ \t]*[-–][ \t]*\d{1,3}["”]/g;
+  function initials(lines) {
+    var n = {};
+    lines.forEach(function (line) {
+      var s = String(line), m;
+      [MARK, QUOTED].forEach(function (re) {
+        re.lastIndex = 0;
+        while ((m = re.exec(s))) { var p = m[1]; if (p === p.toUpperCase() && !COURT.test(p)) n[p] = (n[p] || 0) + 1; }
+      });
+    });
+    return Object.keys(n).map(function (p) { return { cat: 'Initials', term: p, on: true }; });
+  }
+  // court and tribunal numbers are public records: anyone can look up the parties from them
+  var CASE = /\b(?:Case|Cause|Petition|Appeal|Suit|Application|Reference|Complaint|Claim|Matter|Tribunal|HCCC|HCCA|HCCOMM|HCMISC|CMCC|MCCC|ELC|ELRC|BPRT|RRT|NET|CA|JR|Misc(?:ellaneous)?\.?)[ \t]+No\.?[ \t]*:?[ \t]*([A-Z]{0,4}[ \t]?\d{1,6}(?:[ \t]*\/[ \t]*\d{2,4})?(?:[ \t]+of[ \t]+\d{4})?)/gi;
+  function cases(lines) {
+    var out = [];
+    lines.forEach(function (line) {
+      var s = String(line), m; CASE.lastIndex = 0;
+      while ((m = CASE.exec(s))) { var t = canon(m[1]); if (/\d/.test(t) && t.length >= 3) out.push({ cat: 'Case No', term: t, on: true }); }
+    });
+    return out;
+  }
+  // "I, Neema Kariuki of ...": the person swearing the affidavit; "T/A Baraka Kitchen": a trading name
+  var DEPONENT = /\bI,[ \t]+((?:[A-Z][A-Za-z'’\-]+[ \t]+){1,3}[A-Z][A-Za-z'’\-]+)[ \t]*,?[ \t]+(?:of|a[ \t]+resident|an?[ \t]+adult|do[ \t]+hereby|make[ \t]+oath|being)\b/g;
+  var TRADING = /\b(?:T\/A|t\/a|trading[ \t]+as)[ \t]+((?:[A-Z][A-Za-z&'’\-]*[ \t]+){0,4}[A-Z][A-Za-z&'’\-]*)/g;
+  var PARTYWORD = /^(?:TENANT|LANDLORD|PLAINTIFF|DEFENDANT|APPLICANT|RESPONDENT|LESSOR|LESSEE|VERSUS)$/i;
+  function people(lines) {
+    var out = [];
+    lines.forEach(function (line) {
+      var s = String(line), m;
+      DEPONENT.lastIndex = 0;
+      while ((m = DEPONENT.exec(s))) out.push({ cat: 'Person', term: m[1], on: true });
+      TRADING.lastIndex = 0;
+      while ((m = TRADING.exec(s))) {
+        var w = canon(m[1]).split(' '); while (w.length && PARTYWORD.test(w[w.length - 1])) w.pop();
+        if (w.length) out.push({ cat: 'Company', term: w.join(' '), on: true });
+      }
+    });
+    return out;
+  }
+  function occursIn(term, lines) {
+    try { var eng = makeEngine([{ term: term, ph: 'x' }], 'redact'); return lines.some(function (l) { return eng.find(l).length > 0; }); } catch (e) { return false; }
+  }
+  var base = window.findAll;
+  window.findAll = function (lines) {
+    var out = base(lines);
+    var byKey = {};
+    out.forEach(function (d) { byKey[canon(d.term).toLowerCase()] = d; });
+    function add(d) {
+      var term = canon(d.term), k = term.toLowerCase();
+      if (term.length < 2 || !occursIn(term, lines)) return;
+      var e = byKey[k];
+      if (e) { if (d.on && !e.on) { e.on = true; e.cat = d.cat; } return; }
+      e = { cat: d.cat, term: term, on: !!d.on }; byKey[k] = e; out.push(e);
+    }
+    people(lines).forEach(add);
+    cases(lines).forEach(add);
+    initials(lines).forEach(add);
+    roles(lines).forEach(add);
+    // a ticked row first, then the maybes, as before
+    return out.filter(function (d) { return d.on; }).concat(out.filter(function (d) { return !d.on; }));
+  };
+})();
+
 /* ---------- one label per person, and frequent "maybe" words first (version 1.7) ---------- */
 (function () {
   'use strict';

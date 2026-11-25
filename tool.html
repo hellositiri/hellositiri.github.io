@@ -79,7 +79,7 @@ ol.how{padding-left:24px}ol.how li{margin-bottom:8px}
 <div class="wrap top-in">
 <h1 class="mark"><a href="index.html" aria-label="Sitiri home">Sitiri</a></h1>
 <p class="promise">Runs on this computer only. Nothing you load is sent anywhere.</p>
-<span class="ver">Version 1.8</span>
+<span class="ver">Version 1.8.6</span>
 </div>
 <div class="teeth-up" aria-hidden="true"></div>
 </header>
@@ -753,7 +753,7 @@ $('r-loadkey').addEventListener('change',async function(){
 
 /* ---------- Restore tab ---------- */
 function keyInfo(){
-  var n=state.rows.filter(function(r){return r.term.trim()&&r.ph.trim();}).length;
+  var n=state.rows.filter(function(r){return r.term.trim()&&r.ph.trim()&&r.on!==false;}).length;
   $('s-keyinfo').textContent=n?('Key ready: '+n+' row(s).'):'No key loaded.';
 }
 document.querySelectorAll('input[name=smode]').forEach(function(r){r.addEventListener('change',function(){
@@ -776,7 +776,8 @@ $('s-input').addEventListener('change',async function(){
 $('s-go').addEventListener('click',async function(){
   var btn=this;note($('s-msg'),'','');$('s-result').classList.add('hide');state.rout=null;
   var isFile=mode('smode')==='file';
-  var rows=state.rows.filter(function(r){return r.term.trim()&&r.ph.trim();});
+  // only rows that were ticked were used to cover the document, so only those are put back
+  var rows=state.rows.filter(function(r){return r.term.trim()&&r.ph.trim()&&r.on!==false;});
   if(!rows.length){note($('s-msg'),'bad','Load the key first.');return;}
   if(isFile&&!state.rsrc){note($('s-msg'),'bad','Choose the reviewed Word document first.');return;}
   if(!isFile&&!$('s-textarea').value.trim()){note($('s-msg'),'bad','Paste the reviewed text first.');return;}
