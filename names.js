@@ -271,7 +271,7 @@
   }
 })();
 
-/* ---------- designations, exhibit initials and case numbers (version 1.8.6) ---------- */
+/* ---------- designations, exhibit initials, case numbers, initials of hidden names and ordinary place words (version 1.8.6) ---------- */
 (function () {
   'use strict';
   if (!window.findAll) return;
@@ -354,6 +354,54 @@
   function occursIn(term, lines) {
     try { var eng = makeEngine([{ term: term, ph: 'x' }], 'redact'); return lines.some(function (l) { return eng.find(l).length > 0; }); } catch (e) { return false; }
   }
+  // "Kenya Airports Authority" is "KAA" through most of a document: offer the initials of each hidden organization or person
+  var SKIP = /^(?:of|and|the|for|in|on|at|&|limited|ltd|plc|llp|inc|co|company)$/i;
+  var COMMONACRO = /^(?:CEO|CFO|COO|VAT|PIN|KES|KSH|USD|LTD|PLC|LLP|THE|AND|FOR|NOT|ALL|ANY|PER|MAX|MIN|TBC|TBD|ATM|SUV|GSM)$/;
+  function acronyms(rows, lines) {
+    var out = [], seen = {};
+    rows.filter(function (d) { return d.on && /^(?:Company|Person)$/.test(d.cat); })
+      .sort(function (a, b) { return b.term.length - a.term.length; })
+      .forEach(function (d) {
+        var w = canon(d.term).split(' ').filter(function (x) { return !SKIP.test(x.replace(/[.,]/g, '')); });
+        if (w.length < 2 || !w.every(function (x) { return /^[A-Z]/.test(x); })) return;
+        var a = w.map(function (x) { return x[0]; }).join('');
+        if (a.length > 6 || seen[a] || COMMONACRO.test(a)) return;
+        var re = new RegExp('(?<![A-Za-z0-9])' + a + '(?![A-Za-z0-9])'), defined = new RegExp('\\(\\s*["“]?' + a + '["”]?\\s*\\)');
+        var n = 0, def = false;
+        lines.forEach(function (l) { var g = new RegExp(re.source, 'g'); n += (String(l).match(g) || []).length; if (defined.test(l)) def = true; });
+        // two letters only when the document defines them, e.g. (KP); three or more when they appear at all
+        if (!n || (a.length < 3 && !def)) return;
+        seen[a] = 1;
+        out.push({ cat: d.cat, term: a, on: true, linkTo: d.term });
+      });
+    return out;
+  }
+  // "Terminal Building", "Training Centre", "Government Agencies": ordinary words that only look like a name.
+  // Offered unticked when every word is an ordinary word and the document also uses the phrase in lower case,
+  // or it starts with a word that describes a function rather than names a place. Real names such as "Times Tower" stay ticked.
+  var PLACEHEAD = /\s(?:House|Plaza|Towers?|Centre|Center|Building|Buildings|Arcade|Complex|Chambers)$/i;
+  var BODYHEAD = /\s(?:Council|Councils|Authority|Authorities|Commission|Commissions|Corporation|Corporations|Agencies|Agency|Institutions|Banks|Companies|Society|Association|Developers|Properties|Investments|Enterprises|Holdings)$/i;
+  var LEGAL = /\b(?:Limited|Ltd|PLC|LLP|Advocates|Sacco|Inc)\b/i;
+  var DESCRIBES = /^(?:Terminal|Training|Flight|Outside|Inside|Main|Office|Administration|Administrative|Conference|Business|Shopping|Trade|Service|Cargo|Passenger|Parking|Operations|Control|Fire|Medical|Health|Data|Call|Sports|Community|Resource|Information|Visitor|Visitors|Arrival|Arrivals|Departure|Departures|Transit|Head|Training|Maintenance|Security|Staff|Government|Public|Relevant|Other|Various|Such|Statutory|Regulatory|Local|Respective|Competent|Concerned|Appropriate|Licensed|Approved|Any|Each|Member|Foreign|Private|Sister|Partner|Related|Affiliated|Subsidiary)$/i;
+  var DICT = null;
+  function ordinary(w) {
+    if (!DICT) DICT = new Set(String(window.SITIRI_WORDS || '').split('|'));
+    var k = w.toLowerCase().replace(/['’]s$/, '').replace(/[^a-z\-]/g, '');
+    return !!k && (DICT.has(k) || (k.indexOf('-') > 0 && k.split('-').every(function (p) { return DICT.has(p); })));
+  }
+  function house() {
+    try { var v = JSON.parse(localStorage.getItem('sitiri.house') || '[]'); return (Array.isArray(v) ? v : []).map(function (h) { return canon(h.term || '').toLowerCase(); }); } catch (e) { return []; }
+  }
+  function generic(d, lines, saved) {
+    var t = canon(d.term);
+    if (saved.indexOf(t.toLowerCase()) >= 0) return false;
+    if (!(d.cat === 'Address' && PLACEHEAD.test(t)) && !(d.cat === 'Company' && BODYHEAD.test(t) && !LEGAL.test(t))) return false;
+    var w = t.split(' ');
+    if (!w.every(ordinary)) return false;
+    if (DESCRIBES.test(w[0])) return true;
+    var low = t.toLowerCase(), re = new RegExp('(?<![A-Za-z])' + low.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z])');
+    return lines.some(function (l) { return re.test(String(l)); });
+  }
   var base = window.findAll;
   window.findAll = function (lines) {
     var out = base(lines);
@@ -370,6 +418,16 @@
     cases(lines).forEach(add);
     initials(lines).forEach(add);
     roles(lines).forEach(add);
+    var saved = house();
+    out.forEach(function (d) { if (d.on && generic(d, lines, saved)) d.on = false; });
+    acronyms(out, lines).forEach(function (d) {
+      var e = byKey[d.term.toLowerCase()];
+      if (e) { e.on = true; e.cat = d.cat; e.linkTo = d.linkTo; return; }
+      byKey[d.term.toLowerCase()] = d; out.push(d);
+    });
+    // maybes such as "KAA-owned" or "GTO KAA" are covered once the initials are hidden
+    var acro = out.filter(function (d) { return d.linkTo; }).map(function (d) { return new RegExp('(?<![A-Za-z0-9])' + d.term + '(?![A-Za-z0-9])'); });
+    if (acro.length) out = out.filter(function (d) { return d.on || !acro.some(function (re) { return re.test(d.term); }); });
     // a ticked row first, then the maybes, as before
     return out.filter(function (d) { return d.on; }).concat(out.filter(function (d) { return !d.on; }));
   };
@@ -410,14 +468,15 @@
     state.rows.forEach(function (r) { if (r.term && FULLCATS.test(r.cat) && words(r.term).length >= 2) fulls.push({ term: r.term, cat: r.cat }); });
     out.forEach(function (d) {
       var k = canon(d.term).toLowerCase();
-      if (FULLCATS.test(d.cat)) { var l = linkFor(d.term, fulls); if (l) LINKS[k] = l; }
+      if (d.linkTo) LINKS[k] = { full: d.linkTo, role: 'initials', cat: d.cat };
+      else if (FULLCATS.test(d.cat)) { var l = linkFor(d.term, fulls); if (l) LINKS[k] = l; }
       if (!d.on) COUNTS[k] = countIn(d.term, lines);
     });
     return out;
   };
   function label(parent, role, cat) {
     var m = /^\[(.*)\]$/.exec(canon(parent.ph)), core = m ? m[1] : canon(parent.ph);
-    var word = role === 'first' ? (/^Person$/i.test(cat) ? 'first name' : 'short') : role === 'last' ? (/^Person$/i.test(cat) ? 'surname' : 'short') : 'short';
+    var word = role === 'initials' ? 'initials' : role === 'first' ? (/^Person$/i.test(cat) ? 'first name' : 'short') : role === 'last' ? (/^Person$/i.test(cat) ? 'surname' : 'short') : 'short';
     var ph = '[' + core + ', ' + word + ']', n = 1;
     while (state.rows.some(function (r) { return canon(r.ph).toLowerCase() === ph.toLowerCase(); })) { n++; ph = '[' + core + ', ' + word + ' ' + n + ']'; }
     return ph;

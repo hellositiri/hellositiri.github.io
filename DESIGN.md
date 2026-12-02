@@ -16,8 +16,8 @@ A professional-services site with real Nairobi photography and an elegant serif,
 Saffron on ink is the redaction pair. Never saffron text on paper; use ochre.
 
 ## Type
-- Bodoni Moda (variable, optical size) for headings at 500 to 600, the italic wordmark, the proverb and the step numerals.
-- Atkinson Hyperlegible 400/700 for running text, buttons and forms.
+- Bodoni Moda (variable, optical size left to the browser) only at 34px and above: the hero and section headings, the italic wordmark, the proverb and the step numerals. Below that its hairlines make "c" read as "e" ("Check" looks like "Cheek").
+- Atkinson Hyperlegible 700 for every smaller heading (card titles, service titles, the tool's step headings, the sample lease title, the terms sections); 400/700 for running text, buttons and forms.
 - Intros at 20.5px; body 18px; headings break between phrases.
 
 ## Photography
